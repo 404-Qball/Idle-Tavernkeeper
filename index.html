@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Idle Tavernkeeper</title>
+<meta name="description" content="An idle game about running a dark, damp and badly behaved fantasy tavern.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#120a08">
+<style>
+  @font-face { font-family: Fredoka; src: url(fredoka.ttf); font-weight: 400 700; font-display: swap }
+  :root { color-scheme: dark; --ink: #ffe9c4; --gold: #f3b64a; --wood: #2a1710; --night: #120a08 }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--night); color: var(--ink); font: 600 17px/1.4 Fredoka, "Trebuchet MS", system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; background: var(--night) }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important } }
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="Idle Tavernkeeper"></canvas>
+
+<style>
+  #cover { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr auto; background: var(--night); transition: opacity .7s; z-index: 2 }
+  #cover.gone { opacity: 0; pointer-events: none }
+  #cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30% }
+  #cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#120a08cc, #120a0800 22%, #120a0800 46%, #120a08e6 74%, #120a08) }
+  .sign { position: relative; z-index: 1; grid-row: 2; padding: 0 28px 13vh; text-align: center; width: min(100%, 460px); margin: auto }
+  .sign h1 { margin: 0 0 20px; font-weight: 700; font-size: clamp(38px, 11vw, 52px); line-height: 1; color: #ffd98a; text-shadow: 0 3px 0 #5a2c10, 0 6px 22px #000c }
+  .bar { height: 18px; border-radius: 10px; background: #1b0e09; border: 2px solid #8a5a2a; overflow: hidden; box-shadow: 0 4px 16px #0008 }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(#ffd98a, #f0a030 55%, #cf7a1c); transition: width .25s }
+  #word { margin: 12px 0 0; min-height: 48px; color: #f4d9b0; text-shadow: 0 1px 6px #000 }
+</style>
+<div id="cover" role="status">
+  <img src="tavern.jpg" alt="">
+  <div class="sign">
+    <h1>Idle Tavernkeeper</h1>
+    <div class="bar"><i id="fill"></i></div>
+    <p id="word">Lighting the lamps</p>
+    <button id="again" class="brass" hidden>Try again</button>
+  </div>
+</div>
+
+<style>
+  dialog { border: 0; padding: 0; background: none; color: inherit; width: min(92vw, 400px); max-height: 92vh }
+  dialog::backdrop { background: #080403b8 }
+  dialog form { background: #f0dcb4; color: #43210f; border: 3px solid #6b3d1c; border-radius: 16px; padding: 20px; display: grid; gap: 14px; box-shadow: 0 12px 40px #000a }
+  dialog h2 { margin: 0; font-size: 24px; line-height: 1.1 } dialog p { margin: 0; font-size: 16px }
+  dialog input, dialog textarea { width: 100%; font: 600 18px/1.35 Fredoka, "Trebuchet MS", sans-serif; color: #43210f; background: #fff6e0; border: 2px solid #b98a52; border-radius: 10px; padding: 12px; -webkit-user-select: text; user-select: text }
+  dialog textarea { font: 14px/1.35 ui-monospace, Menlo, Consolas, monospace; height: 120px; resize: none; word-break: break-all }
+  .row { display: flex; gap: 10px } .row > * { flex: 1 }
+  button { font: 700 18px/1 Fredoka, "Trebuchet MS", sans-serif; min-height: 48px; border-radius: 12px; border: 2px solid #6b3d1c; padding: 0 18px; color: #43210f; background: #e2c58e; cursor: pointer }
+  .brass { background: linear-gradient(#ffd98a, #f0a83c) } .green { background: linear-gradient(#8fcf5e, #5a9c34); color: #fff; border-color: #2f5a1a }
+  :focus-visible { outline: 3px solid #fff; outline-offset: 2px }
+</style>
+<dialog id="nameBox"><form method="dialog"><h2>Your keeper's name</h2><input id="nameField" autocomplete="off" autocapitalize="words" enterkeyhint="done" aria-label="Name"><div class="row"><button type="button" data-close>Cancel</button><button class="green" value="ok">Done</button></div></form></dialog>
+<dialog id="codeBox"><form method="dialog"><h2>Your save code</h2><p>Copy this and paste it in the game on another device.</p><textarea id="codeOut" readonly aria-label="Save code"></textarea><div class="row"><button type="button" class="brass" id="copy">Copy</button><button value="ok">Close</button></div></form></dialog>
+<dialog id="pasteBox"><form method="dialog"><h2>Paste a save code</h2><p>It starts with TV1: and is quite long.</p><textarea id="codeIn" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Save code to load"></textarea><div class="row"><button type="button" data-close>Cancel</button><button class="green" value="ok">Use it</button></div></form></dialog>
+
+<script src="files.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id), KEY = 'tavernkeeper3d.';
+  const say = s => { $('word').textContent = s };
+  const fill = k => { $('fill').style.width = Math.round(Math.min(1, k) * 100) + '%' };
+  let playing = false;
+
+  /* ---------- the game's side of the page (called from TavernPage.jslib) ---------- */
+  const ask = (box, field, then) => {
+    box.returnValue = ''; box.showModal(); if (field) { field.focus(); field.select?.() }
+    box.onclose = () => { $('game').focus(); if (box.returnValue === 'ok' && then) then(field.value) };
+  };
+  for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close('');
+  // while a box is open the game must not take the keys typed into it
+  for (const e of ['keydown', 'keyup', 'keypress']) for (const d of document.querySelectorAll('dialog')) d.addEventListener(e, q => q.stopPropagation());
+  window.TavernPage = {
+    load(key) { try { return localStorage.getItem(KEY + key) } catch (e) { return null } },
+    save(key, text) { try { localStorage.setItem(KEY + key, text) } catch (e) { } },
+    watch(tell) {
+      const hidden = () => tell(false);
+      document.addEventListener('visibilitychange', () => tell(!document.hidden)); addEventListener('pagehide', hidden); addEventListener('pageshow', e => { if (e.persisted) tell(true) });
+    },
+    ready() { playing = true; fill(1); $('cover').classList.add('gone'); setTimeout(() => { $('cover').hidden = true; $('cover').style.display = 'none' }, 800); $('game').focus() },
+    askName(now, most, then) { const f = $('nameField'); f.maxLength = most; f.value = now; ask($('nameBox'), f, then) },
+    showCode(code) { $('codeOut').value = code; $('copy').textContent = 'Copy'; ask($('codeBox'), null) },
+    askCode(then) { $('codeIn').value = ''; ask($('pasteBox'), $('codeIn'), s => then(s.trim())) }
+  };
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('codeOut').value); $('copy').textContent = 'Copied' }
+    catch (e) { $('codeOut').focus(); $('codeOut').select(); $('copy').textContent = 'Now press copy' }
+  };
+
+  /* ---------- fetching: the big files are packed small, kept on the phone, and only fetched again when the game changes ---------- */
+  // Unity uses this newer browser feature only for WebGPU, which the game doesn't use, and with it on, touches throw errors. Without it Unity falls back to its older way, on every phone alike
+  try { delete WebAssembly.promising; delete WebAssembly.Suspending } catch (e) { }
+  const F = window.TAVERN_FILES, total = F.code.size + F.data.size; let got = 0;
+  const store = (async () => { try { const c = await caches.open('tavernkeeper3d'); const want = new Set([F.code.name, F.data.name]); for (const k of await c.keys()) if (!want.has(k.url.split('/').pop())) c.delete(k); return c } catch (e) { return null } })();
+  async function open(f, type) {
+    const c = await store; let r = null; try { r = c && await c.match(f.name) } catch (e) { }
+    const kept = !!r; let body = r && r.body;
+    if (!r) {   // a very big file comes in parts, one after the other
+      const all = await Promise.all((f.parts || [f.name]).map(n => fetchReal(n))), bad = all.find(q => !q.ok); if (bad) throw new Error('could not fetch ' + f.name + ' (' + bad.status + ')'); let i = 0, rd = null;
+      body = all.length === 1 ? all[0].body : new ReadableStream({ async pull(to) { for (;;) { if (!rd) { if (i >= all.length) { to.close(); return } rd = all[i++].body.getReader() } const { done, value } = await rd.read(); if (done) { rd = null; continue } to.enqueue(value); return } } });
+    }
+    const parts = kept ? null : [], count = new TransformStream({
+      transform(b, to) { got += b.byteLength; fill(got / total * .8); if (got >= total) say('Opening the doors'); if (parts) parts.push(b.slice()); to.enqueue(b) },
+      flush() { if (parts && c) c.put(f.name, new Response(new Blob(parts))).catch(() => { }) }
+    });
+    // on some sites a file that looks like gzip is unpacked on the way here, or refused when it's only half of one: there the file starts with a few plain bytes, dropped here
+    let skip = f.skip || 0; const plain = new TransformStream({ transform(b, to) { if (skip >= b.byteLength) { skip -= b.byteLength; return } to.enqueue(skip ? b.subarray(skip) : b); skip = 0 } });
+    return new Response(body.pipeThrough(count).pipeThrough(plain).pipeThrough(new DecompressionStream('gzip')), { headers: { 'Content-Type': type } });
+  }
+  const fetchReal = window.fetch.bind(window);
+  window.fetch = (u, o) => { const s = String(u && u.url || u); return s.endsWith(F.code.as) ? open(F.code, 'application/wasm') : s.endsWith(F.data.as) ? open(F.data, 'application/octet-stream') : fetchReal(u, o) };
+
+  function fail(words, why) { if (why) console.error(why); say(words); $('cover').style.display = ''; $('cover').hidden = false; $('cover').classList.remove('gone'); $('again').hidden = false }
+  $('again').onclick = () => location.reload();
+  $('game').addEventListener('webglcontextlost', e => { e.preventDefault(); fail('Your phone needed the memory back. Your tavern is saved.') });
+  $('game').addEventListener('contextmenu', e => e.preventDefault());
+  document.addEventListener('gesturestart', e => e.preventDefault());
+
+  const lib = document.createElement('script'); lib.src = F.loader; lib.onerror = () => fail('The game didn\'t download. Check your connection.');
+  lib.onload = () => {
+    const small = matchMedia('(pointer: coarse)').matches;
+    createUnityInstance($('game'), {
+      dataUrl: F.data.as, codeUrl: F.code.as, frameworkUrl: F.framework, streamingAssetsUrl: 'StreamingAssets', companyName: 'Tavern', productName: 'Idle Tavernkeeper', productVersion: F.version,
+      matchWebGLToCanvasSize: true, devicePixelRatio: small ? Math.min(window.devicePixelRatio || 1, 2) : Math.max(Math.min(window.devicePixelRatio || 1, 1.5), Math.min(2, Math.sqrt(3.2e6 / Math.max(1, innerWidth * innerHeight)))),   // on a computer: drawn finer than the screen while that's cheap, or thin lines shimmer
+      showBanner(m, type) { if (type === 'error' && !playing) fail('Something went wrong while opening. Try again.', m); else console.warn(m) }
+    }, k => { if (got >= total) fill(.8 + .19 * k) }).then(g => { window.tavernGame = g }).catch(e => fail('Something went wrong while opening. Try again.', e));
+  };
+  if (!('DecompressionStream' in window) || !document.createElement('canvas').getContext('webgl2')) fail('This browser is too old for the game. It needs iPhone iOS 16.4, or a recent Chrome.');
+  else document.body.append(lib);
+}
+</script>
+</body>
+</html>
